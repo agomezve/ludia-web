@@ -1,0 +1,38 @@
+# Vigila que Ludia funciona y avisa por correo si no.
+# Cada 30 minutos (GitHub se salta a menudo ejecuciones programadas, así que en la práctica
+# son unas pocas al día) comprueba que la API responde {"ok":true} y que la web carga.
+# Si algo falla, la ejecución sale en rojo y GitHub manda un correo a quien publicó la web
+# (ajuste en github.com/settings/notifications → Actions → "Only notify for failed workflows").
+# Así nos enteramos, por ejemplo, de que Render ha suspendido la API por un cobro fallido
+# (pasó el 11/12/2026). De paso mantiene despierta la API si alguna vez vuelve al plan gratuito.
+# GitHub Actions es gratis en repositorios públicos.
+# Este fichero se copia al repositorio agomezve/ludia-web desde scripts/publicar-web.sh.
+name: Vigilar Ludia
+
+on:
+  schedule:
+    - cron: '*/30 * * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  vigilar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: La API responde
+        run: |
+          # Reintenta por si está arrancando (hasta ~2 minutos)
+          for i in 1 2 3 4 5 6; do
+            r=$(curl -sS --max-time 60 https://api.ludiaapp.es/api/salud || true)
+            if echo "$r" | grep -q '"ok":true'; then echo "API bien: $r"; exit 0; fi
+            echo "Intento $i: la API no responde bien: ${r:0:200}"
+            sleep 20
+          done
+          echo "::error::La API de Ludia no responde. Mira https://dashboard.render.com (¿servicio suspendido o factura sin pagar?)"
+          exit 1
+      - name: La web carga
+        run: |
+          curl -fsS --retry 3 --retry-delay 20 --max-time 60 -o /dev/null https://ludiaapp.es \
+            || { echo "::error::La web https://ludiaapp.es no carga"; exit 1; }
